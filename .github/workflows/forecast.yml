@@ -14,6 +14,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -r requirements.txt
+      - run: python src/update_data.py
       - run: python src/forecast.py
       - run: |
           git config user.name "github-actions"
