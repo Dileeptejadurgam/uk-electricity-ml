@@ -27,3 +27,8 @@ st.subheader("Cleanest Electricity Time")
 st.metric("Best Time", str(cleanest["timestamp"]))
 st.metric("Carbon Intensity", f"{cleanest['carbon_intensity']:.0f} gCO2/kWh")
 st.line_chart(carbon.set_index("timestamp")["carbon_intensity"])
+
+forecast = pd.read_csv("data/processed/next_24h_forecast.csv", parse_dates=["timestamp"])
+st.subheader("Next 24 Hours Forecast")
+st.line_chart(forecast.set_index("timestamp")["predicted_demand_mw"])
+st.dataframe(forecast)
