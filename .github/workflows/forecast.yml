@@ -5,6 +5,9 @@ on:
     - cron: "0 6 * * *"
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   forecast:
     runs-on: ubuntu-latest
@@ -18,6 +21,6 @@ jobs:
       - run: |
           git config user.name "github-actions"
           git config user.email "github-actions@github.com"
-          git add data/processed/next_24h_forecast.csv models/xgboost_clean_model.pkl
-          git commit -m "Update daily forecast" || echo "No changes"
+          git add data/processed/features_safe_generation.csv data/processed/next_24h_forecast.csv data/processed/carbon_intensity.csv models/xgboost_clean_model.pkl
+          git commit -m "Update automatic forecast" || echo "No changes"
           git push
