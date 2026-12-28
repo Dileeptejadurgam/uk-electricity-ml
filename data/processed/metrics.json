@@ -1,6 +1,6 @@
 {
   "baseline_mape": 17.21,
-  "xgboost_mape": 6.17,
+  "xgboost_mape": 6.23,
   "test_start": "2026-11-28 12:00:00",
   "test_end": "2026-12-28 11:30:00"
 }
