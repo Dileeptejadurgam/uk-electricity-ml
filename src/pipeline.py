@@ -1,3 +1,4 @@
+import json
 import joblib
 import numpy as np
 import pandas as pd
@@ -10,7 +11,6 @@ FEATURE_COLS = [
     "lag_48", "lag_96", "lag_336", "lag_672",
     "rolling_mean_48", "rolling_mean_336", "rolling_std_48",
     "uk_temperature", "uk_wind_speed", "is_holiday",
-    "solar_lag_48", "wind_gen_lag_48",
 ]
 
 CITIES = [
@@ -43,7 +43,8 @@ def download_neso():
 
     frames = []
     Path("data/raw").mkdir(parents=True, exist_ok=True)
-    for year in (2024, 2025, 2026):
+    current_year = pd.Timestamp.now().year
+    for year in range(current_year - 2, current_year + 1):
         name = f"historic_demand_data_{year}"
         print(f"Downloading NESO {year}...")
         frame = pd.read_csv(resources[name])
@@ -55,26 +56,50 @@ def download_neso():
         pd.to_datetime(data["SETTLEMENT_DATE"], format="mixed", dayfirst=True)
         + pd.to_timedelta((data["SETTLEMENT_PERIOD"] - 1) * 30, unit="minutes")
     )
-    data = data[[
-        "timestamp", "ND",
-        "EMBEDDED_SOLAR_GENERATION", "EMBEDDED_WIND_GENERATION",
-    ]].rename(columns={
-        "EMBEDDED_SOLAR_GENERATION": "solar_generation",
-        "EMBEDDED_WIND_GENERATION": "wind_generation",
-    })
+    data = data[["timestamp", "ND"]]
     data = data.drop_duplicates("timestamp").sort_values("timestamp")
-    data = data.set_index("timestamp").asfreq("30min")
-    data[["ND", "solar_generation", "wind_generation"]] = data[
-        ["ND", "solar_generation", "wind_generation"]
-    ].interpolate(method="time", limit_direction="both")
-    return data.reset_index()
+    return append_recent_elexon(data)
+
+
+def append_recent_elexon(data):
+    """Append recent Elexon INDO demand after the delayed NESO file."""
+    start = data["timestamp"].max().normalize() + pd.Timedelta(days=1)
+    end = pd.Timestamp.now().normalize()
+    if start > end:
+        recent = pd.DataFrame(columns=["timestamp", "ND"])
+    else:
+        response = requests.get(
+            "https://data.elexon.co.uk/bmrs/api/v1/demand/outturn",
+            params={
+                "settlementDateFrom": str(start.date()),
+                "settlementDateTo": str(end.date()),
+                "format": "json",
+            },
+            timeout=60,
+        )
+        response.raise_for_status()
+        rows = response.json()["data"]
+        recent = pd.DataFrame({
+            "timestamp": pd.to_datetime(
+                [row["startTime"] for row in rows]
+            ).tz_localize(None),
+            "ND": [row["initialDemandOutturn"] for row in rows],
+        })
+    combined = pd.concat([data, recent], ignore_index=True)
+    combined = combined.drop_duplicates("timestamp", keep="first")
+    combined = combined.sort_values("timestamp").set_index("timestamp")
+    combined = combined.asfreq("30min")
+    # Forward-fill only: never use a future value to fill the past.
+    combined["ND"] = combined["ND"].ffill()
+    return combined.reset_index()
 
 
 def bank_holidays():
     data = get_json("https://www.gov.uk/bank-holidays.json")
     return {
         pd.Timestamp(event["date"]).date()
-        for event in data["england-and-wales"]["events"]
+        for region in ("england-and-wales", "scotland")
+        for event in data[region]["events"]
     }
 
 
@@ -130,8 +155,6 @@ def build_training_features(demand, holidays):
     data["rolling_mean_48"] = shifted.rolling(48).mean()
     data["rolling_mean_336"] = shifted.rolling(336).mean()
     data["rolling_std_48"] = shifted.rolling(48).std()
-    data["solar_lag_48"] = data["solar_generation"].shift(48)
-    data["wind_gen_lag_48"] = data["wind_generation"].shift(48)
 
     print("Downloading historical UK weather...")
     historical_weather = weather(
@@ -176,24 +199,12 @@ def build_future_features(demand, holidays):
         "rolling_std_48": shifted.rolling(48).std(),
     })
     future = future.join(rolling, on="timestamp")
-    future["solar_lag_48"] = [
-        indexed["solar_generation"].get(timestamp - pd.Timedelta(hours=24))
-        for timestamp in future["timestamp"]
-    ]
-    future["wind_gen_lag_48"] = [
-        indexed["wind_generation"].get(timestamp - pd.Timedelta(hours=24))
-        for timestamp in future["timestamp"]
-    ]
 
-    # Use forecast weather for a genuinely future date. If NESO's
-    # latest actual is still in the past, archive weather is the only
-    # weather available for that historical forecast window.
-    use_forecast = future["timestamp"].min() > pd.Timestamp.now()
-    print("Downloading future UK weather...")
+    print("Downloading forecast UK weather...")
     future_weather = weather(
         future["timestamp"].min().date(),
         future["timestamp"].max().date(),
-        forecast=use_forecast,
+        forecast=True,
     )
     future = pd.merge_asof(
         future.sort_values("timestamp"),
@@ -241,9 +252,33 @@ def main():
     )
 
     anomaly_dates = pd.date_range("2026-12-04", "2026-12-09").date
-    train = training[
+    clean = training[
         ~training["timestamp"].dt.date.isin(anomaly_dates)
     ]
+    test_start = clean["timestamp"].max() - pd.Timedelta(days=30)
+    eval_train = clean[clean["timestamp"] <= test_start]
+    test = clean[clean["timestamp"] > test_start]
+    eval_model = XGBRegressor(
+        n_estimators=800, learning_rate=0.02, max_depth=4,
+        subsample=0.9, colsample_bytree=0.9, random_state=42,
+    )
+    eval_model.fit(eval_train[FEATURE_COLS], eval_train["ND"])
+    predictions = eval_model.predict(test[FEATURE_COLS])
+    mape = float(np.mean(np.abs(
+        (test["ND"] - predictions) / test["ND"]
+    )) * 100)
+    baseline_mape = float(np.mean(np.abs(
+        (test["ND"] - test["lag_336"]) / test["ND"]
+    )) * 100)
+    Path("data/processed/metrics.json").write_text(json.dumps({
+        "baseline_mape": round(baseline_mape, 2),
+        "xgboost_mape": round(mape, 2),
+        "test_start": str(test["timestamp"].min()),
+        "test_end": str(test["timestamp"].max()),
+    }, indent=2))
+    print(f"Last-30-days MAPE: {mape:.2f}%")
+
+    train = clean
     model = XGBRegressor(
         n_estimators=800,
         learning_rate=0.02,
