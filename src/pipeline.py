@@ -258,10 +258,17 @@ def main():
     test_start = clean["timestamp"].max() - pd.Timedelta(days=30)
     eval_train = clean[clean["timestamp"] <= test_start]
     test = clean[clean["timestamp"] > test_start]
-    eval_model = XGBRegressor(
-        n_estimators=800, learning_rate=0.02, max_depth=4,
-        subsample=0.9, colsample_bytree=0.9, random_state=42,
+    params_path = Path("models/best_params.json")
+    params = (
+        json.loads(params_path.read_text())
+        if params_path.exists()
+        else {
+            "n_estimators": 800, "learning_rate": 0.02,
+            "max_depth": 4, "subsample": 0.9,
+            "colsample_bytree": 0.9, "random_state": 42,
+        }
     )
+    eval_model = XGBRegressor(**params)
     eval_model.fit(eval_train[FEATURE_COLS], eval_train["ND"])
     predictions = eval_model.predict(test[FEATURE_COLS])
     mape = float(np.mean(np.abs(
@@ -279,14 +286,7 @@ def main():
     print(f"Last-30-days MAPE: {mape:.2f}%")
 
     train = clean
-    model = XGBRegressor(
-        n_estimators=800,
-        learning_rate=0.02,
-        max_depth=4,
-        subsample=0.9,
-        colsample_bytree=0.9,
-        random_state=42,
-    )
+    model = XGBRegressor(**params)
     model.fit(train[FEATURE_COLS], train["ND"])
     joblib.dump(model, "models/xgboost_clean_model.pkl")
     print("Model retrained on rebuilt features")
@@ -310,7 +310,6 @@ def main():
     )
     print(forecast.head(10).to_string(index=False))
     print("Automatic pipeline complete")
-
 
 if __name__ == "__main__":
     main()
