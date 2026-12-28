@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: electricity-automation
+  cancel-in-progress: false
+
 jobs:
   tune:
     runs-on: ubuntu-latest
@@ -23,4 +27,5 @@ jobs:
           git config user.email "github-actions@github.com"
           git add models/best_params.json data/processed/tuning_metrics.json
           git commit -m "Update monthly hyperparameters" || echo "No changes"
+          git pull --rebase origin main
           git push

@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: electricity-automation
+  cancel-in-progress: false
+
 jobs:
   forecast:
     runs-on: ubuntu-latest
@@ -23,5 +27,5 @@ jobs:
           git config user.email "github-actions@github.com"
           git add data/processed/features_safe_generation.csv data/processed/next_24h_forecast.csv data/processed/carbon_intensity.csv data/processed/metrics.json models/xgboost_clean_model.pkl
           git commit -m "Update automatic forecast" || echo "No changes"
+          git pull --rebase origin main
           git push
-
