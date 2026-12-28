@@ -42,7 +42,7 @@ forecast = pd.read_csv(
     parse_dates=["timestamp"],
 )
 st.subheader("Next 24 Hours Forecast")
-st.line_chart(forecast.set_index("timestamp")["predicted_demand_mw"])
+st.plotly_chart(px.line(forecast, x="timestamp", y="predicted_demand_mw", title="Predicted Demand (MW)"), use_container_width=True)
 st.dataframe(forecast)
 
 carbon = forecast.dropna(subset=["carbon_intensity"])
@@ -54,4 +54,5 @@ if not carbon.empty:
         "Carbon Intensity",
         f"{cleanest['carbon_intensity']:.0f} gCO2/kWh",
     )
-    st.line_chart(carbon.set_index("timestamp")["carbon_intensity"])
+    st.plotly_chart(px.line(carbon, x="timestamp", y="carbon_intensity", title="Carbon Intensity (gCO2/kWh)"), use_container_width=True)
+
