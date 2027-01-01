@@ -1,11 +1,11 @@
 {
-  "validation_start": "2026-11-28 12:30:00",
-  "validation_end": "2026-12-28 12:00:00",
-  "current_mape": 6.15,
-  "best_candidate_mape": 5.94,
-  "chosen_mape": 5.94,
+  "validation_start": "2026-12-02 16:30:00",
+  "validation_end": "2027-01-01 16:00:00",
+  "current_mape": 5.74,
+  "best_candidate_mape": 5.54,
+  "chosen_mape": 5.54,
   "chosen_params": {
-    "n_estimators": 800,
+    "n_estimators": 600,
     "learning_rate": 0.03,
     "max_depth": 5,
     "subsample": 0.9,
