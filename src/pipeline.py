@@ -44,7 +44,17 @@ def download_neso():
     frames = []
     Path("data/raw").mkdir(parents=True, exist_ok=True)
     current_year = pd.Timestamp.now().year
-    for year in range(current_year - 2, current_year + 1):
+    # NESO may not publish the new year's file immediately in January.
+    # Use the latest three available years instead of assuming the
+    # current-year file already exists.
+    available_years = sorted(
+        int(name.rsplit("_", 1)[-1])
+        for name in resources
+        if name.startswith("historic_demand_data_")
+        and name.rsplit("_", 1)[-1].isdigit()
+    )
+    years = [year for year in available_years if year <= current_year][-3:]
+    for year in years:
         name = f"historic_demand_data_{year}"
         print(f"Downloading NESO {year}...")
         frame = pd.read_csv(resources[name])
